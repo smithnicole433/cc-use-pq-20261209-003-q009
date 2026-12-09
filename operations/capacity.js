@@ -29,6 +29,25 @@ export function inventory(state, student, day, clock) {
   }));
 }
 
+// 门厅公开视图：只描述设施本身、时段状态与一般余位，不含任何人的资格、票号或办理记录。
+export function publicInventory(state, day, clock) {
+  return rooms.map(room => ({
+    id: room.id,
+    name: room.name,
+    zone: room.zone,
+    access: room.access,
+    machines: room.machines,
+    slots: schedule(state, room, day, clock).map(slot => ({
+      start: slot.start,
+      end: slot.end,
+      free: slot.free,
+      stopped: slot.stopped,
+      expired: slot.expired,
+      capacity: slot.capacity,
+    })),
+  }));
+}
+
 export function bookingInput(body) {
   const room = roomOf(body.room);
   const day = readDate(body.day);

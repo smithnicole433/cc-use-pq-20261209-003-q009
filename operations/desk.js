@@ -1,7 +1,7 @@
 import { conflict, denied, invalid, isFuture, readReason, readRevision, readServiceDay } from '../campus/roster.js';
 import { readSubmission, serviceDates, studentOf, unknown } from '../campus/roster.js';
 import { handoff } from './handoff.js';
-import { allowBooking, alternatives, bookingInput, inventory, stopInput } from './capacity.js';
+import { allowBooking, alternatives, bookingInput, inventory, publicInventory, stopInput } from './capacity.js';
 
 function ticketOf(state, student, id) {
   const ticket = state.tickets.find(item => item.id === id && item.student === student);
@@ -53,6 +53,14 @@ export class Desk {
     return this.journal.read(state => ({
       student: person, day, generation: state.generation,
       rooms: inventory(state, person, day, this.clock),
+    }));
+  }
+
+  publicBrowse(day) {
+    readServiceDay(day, this.clock);
+    return this.journal.read(state => ({
+      day,
+      rooms: publicInventory(state, day, this.clock),
     }));
   }
 

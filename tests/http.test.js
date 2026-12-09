@@ -40,18 +40,63 @@ async function launch(t) {
   return { origin, get, post, manifest, assetPath };
 }
 
-test('默认首页直出设施、时段及资格，未加载脚本仍能读到状态', async t => {
-  const { get } = await launch(t);
-  const reply = await get('/?person=yu');
+test('门厅首页匿名直出公开设施与余位，未加载脚本仍能读到状态且无个人内容', async t => {
+  const { get, post } = await launch(t);
+  await post('/api/residents/lin/book', { ...morning, request: 'lobby-seed-book' });
+  await post('/api/maintenance', {
+    room: 'north', day: date, starts: ['19:00'], reason: '门厅可见停机', request: 'lobby-seed-stop',
+  });
+  const reply = await get('/');
   assert.equal(reply.status, 200);
   assert.equal(reply.headers.get('cache-control'), 'no-store');
   const html = await reply.text();
+  assert.match(html, /data-kind="lobby"/);
+  assert.match(html, /门厅只读模式/);
+  assert.match(html, /进入办理/);
+  assert.match(html, /<form method="get" action="\/"/);
+  assert.match(html, /\/assets\/split\/campus\.js/);
+  assert.match(html, /北苑洗衣间/);
+  assert.match(html, /余 1 台/);
+  assert.match(html, /停机/);
+  // 公开页面不得含任何个人票号、办理记录、个人身份上下文或个人资格判断。
+  assert.doesNotMatch(html, /\bT1\b|data-person|data-book|campus-rooms|eligible|当前宿舍不可预约|林青/);
+  // 门厅目录按钮只携带公开的设施/日期/时段定位，不含学生标识。
+  const enterButtons = html.match(/data-enter[^>]*>/g) ?? [];
+  assert.equal(enterButtons.length, 12);
+  for (const button of enterButtons) assert.doesNotMatch(button, /person|student|ticket/);
+});
+
+test('个人页按身份直出资格与余位，提供退出回门厅的真实入口', async t => {
+  const { get } = await launch(t);
+  const reply = await get('/?person=yu');
+  assert.equal(reply.status, 200);
+  const html = await reply.text();
+  assert.match(html, /data-kind="desk"/);
   assert.match(html, /data-person="yu"/);
   assert.match(html, /北苑洗衣间.*\n.*当前宿舍不可预约/);
   assert.match(html, /aria-label="预约北苑洗衣间 17:00" disabled/);
   assert.match(html, /aria-label="预约东苑洗衣间 17:00">/);
-  assert.match(html, /\/assets\/split\/campus\.js/);
-  assert.match(html, /<form method="get" action="\/"/);
+  assert.match(html, /data-exit/);
+  assert.match(html, /href="\/\?delivery=split"/);
+});
+
+test('公开余位接口无需身份，只返回一般余位和停机状态', async t => {
+  const { get, post } = await launch(t);
+  await post('/api/residents/lin/book', { ...morning, request: 'public-book' });
+  const lobby = await checkStatus(await get('/api/lobby?day=' + date), 200);
+  assert.equal(lobby.day, date);
+  assert.equal('student' in lobby, false);
+  assert.deepEqual(lobby.rooms.map(room => [room.id, 'eligible' in room]),
+    [['north', false], ['east', false], ['commons', false]]);
+  const north = lobby.rooms[0];
+  assert.equal(north.slots[0].free, 1);
+  assert.doesNotMatch(JSON.stringify(lobby), /T\d|\blin\b|history|student|eligible/);
+  // 个人接口仍需要具体学生身份，且票内容不经过公开接口。
+  const privateView = await checkStatus(await get('/api/residents/lin/availability?day=' + date), 200);
+  assert.equal(privateView.student.id, 'lin');
+  assert.equal(privateView.rooms[0].slots[0].free, 1);
+  const unknown = await checkStatus(await get('/api/lobby?day=2099-01-01'), 400);
+  assert.equal(unknown.code, 'date');
 });
 
 test('整包与细分包都使用可核对构建，缓存仅对带哈希资源长期开放', async t => {
@@ -72,6 +117,35 @@ test('整包与细分包都使用可核对构建，缓存仅对带哈希资源�
   assert.equal(cached.status, 304);
   assert.equal(await cached.text(), '');
   assert.equal((await get('/assets/full/' + chunk.name)).status, 404);
+});
+
+test('从门厅时段进入个人办理后，按所选身份重新核对余位、资格和当日票据', async t => {
+  const { get, post } = await launch(t);
+  // 门厅显示东苑有余位，但不替任何学生预判定资格。
+  const lobby = await checkStatus(await get('/api/lobby?day=' + date), 200);
+  const east = lobby.rooms.find(room => room.id === 'east');
+  assert.equal(east.slots[0].free, 3);
+  // 北苑学生带着门厅选中的东苑时段进入，办理时由后端按身份拒绝。
+  const denied = await checkStatus(await post('/api/residents/lin/book', {
+    room: 'east', day: date, start: '17:00', request: 'lobby-access-denied',
+  }), 403);
+  assert.equal(denied.code, 'access');
+  // 同一时段对东苑学生放行，并扣减一般余位。
+  const booked = await checkStatus(await post('/api/residents/yu/book', {
+    room: 'east', day: date, start: '17:00', request: 'lobby-access-ok',
+  }), 201);
+  assert.equal(booked.ticket.room, 'east');
+  const after = await checkStatus(await get('/api/lobby?day=' + date), 200);
+  assert.equal(after.rooms.find(room => room.id === 'east').slots[0].free, 2);
+  // 门厅 HTML 仍然不泄露刚产生的票号或持票人。
+  const html = await (await get('/')).text();
+  assert.doesNotMatch(html, new RegExp('\\b' + booked.ticket.id + '\\b|于晴'));
+  assert.doesNotMatch(html, /data-person|data-book|campus-rooms/);
+  // 当日已有有效票时，门厅看到的是一般余位，个人办理才被当日限制拦下。
+  const second = await checkStatus(await post('/api/residents/yu/book', {
+    room: 'east', day: date, start: '18:00', request: 'lobby-daily-limit',
+  }), 409);
+  assert.equal(second.code, 'daily-limit');
 });
 
 test('预约、停机和同日改约由不同公开入口办理并经过同一票面', async t => {

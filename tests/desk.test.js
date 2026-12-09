@@ -29,6 +29,28 @@ async function setup(t, persist) {
   return { dir, path, desk, clock, submit, book, stop, setTime };
 }
 
+test('公开门厅浏览不需要身份，改动返回对象不会污染档案或个人视图', async t => {
+  const { desk, book, stop } = await setup(t);
+  await book('lin');
+  await book('he');
+  await stop();
+  const lobby = desk.publicBrowse(day);
+  assert.equal(lobby.day, day);
+  assert.equal('student' in lobby, false);
+  assert.equal('generation' in lobby, false);
+  const north = lobby.rooms.find(room => room.id === 'north');
+  assert.equal(north.slots[0].stopped, true);
+  north.slots[0].free = 99;
+  lobby.rooms.push({ injected: true });
+  const again = desk.publicBrowse(day);
+  assert.equal(again.rooms.find(room => room.id === 'north').slots[0].free, 0);
+  assert.equal(again.rooms.length, 3);
+  assert.doesNotMatch(JSON.stringify(again), /T\d|\blin\b|\bhe\b|history|eligible/);
+  // 个人视图与门厅并存且互不串数据。
+  assert.equal(desk.browse('lin', day).rooms[0].eligible, true);
+  assert.equal(desk.tickets('lin')[0].id, 'T1');
+});
+
 test('余位浏览和个人票读取隔离内部状态，拒绝读取另一人票据', async t => {
   const { desk, book } = await setup(t);
   const result = await book('lin');

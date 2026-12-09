@@ -87,9 +87,16 @@ export async function createCampusServer(desk, assets, logger = console) {
         const mode = parameter(url, 'delivery', 'split');
         if (!modes.includes(mode)) throw invalid('delivery', '请选择有效的页面交付版本');
         const day = parameter(url, 'day', desk.dates()[0]);
-        const data = desk.browse(parameter(url, 'person', 'lin'), day);
-        return respond(response, 200, document({ data, mode, dates: desk.dates() }), 'text/html; charset=utf-8',
+        const person = parameter(url, 'person', null);
+        const page = person
+          ? document({ mode, kind: 'desk', day, dates: desk.dates(), data: desk.browse(person, day) })
+          : document({ mode, kind: 'lobby', day, dates: desk.dates(), data: desk.publicBrowse(day) });
+        return respond(response, 200, page, 'text/html; charset=utf-8',
           { 'Cache-Control': 'no-store' });
+      }
+      if (url.pathname === '/api/lobby') {
+        method(request, response, 'GET');
+        return sendJson(response, 200, desk.publicBrowse(parameter(url, 'day', desk.dates()[0])));
       }
       if (url.pathname === '/campus.css') {
         method(request, response, 'GET');

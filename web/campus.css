@@ -27,10 +27,12 @@ h2 { font-size: 1.1rem; }
 }
 .brand, nav a { color: inherit; text-decoration: none; }
 .brand { font-weight: 750; letter-spacing: .02em; }
-nav { display: flex; gap: .35rem; }
+.mode-tag { margin: 0; font-size: .85rem; color: #cfe0d6; }
+nav { display: flex; gap: .35rem; align-items: center; }
 nav a { padding: .3rem .65rem; border-radius: .35rem; white-space: nowrap; }
 nav a[aria-current] { background: #dfede5; color: #12372a; }
 nav a:hover { text-decoration: underline; }
+.exit-link { border: 1px solid #6f8d7d; }
 .layout { padding: clamp(1rem, 4vw, 2.75rem); }
 #parameters, .fields, .actions {
   display: flex;
@@ -63,13 +65,15 @@ button.primary:not(:disabled):hover { background: #0a4736; }
   grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
   gap: 1rem;
 }
-.room, #task-panel {
+.room, #task-panel, .gate {
   background: var(--paper);
   border: 1px solid var(--border);
   border-radius: .75rem;
   padding: clamp(.85rem, 2vw, 1.4rem);
   box-shadow: 0 4px 14px #21352409;
 }
+.gate { margin-top: 1.25rem; }
+.gate .actions { margin-top: .8rem; }
 .slots { list-style: none; padding: 0; margin: .9rem 0 0; }
 .slot {
   display: grid;

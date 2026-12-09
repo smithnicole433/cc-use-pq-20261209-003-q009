@@ -72,6 +72,9 @@ export async function measure(probe, mark) {
 
 export async function waitReady(page, stage) {
   await page.waitForFunction(view => {
+    if (view === 'lobby') {
+      return performance.getEntriesByName('campus:lobby:ready').length > 0;
+    }
     const state = document.querySelector('#task-panel').dataset.state;
     return state === 'error' || state === view;
   }, stage);

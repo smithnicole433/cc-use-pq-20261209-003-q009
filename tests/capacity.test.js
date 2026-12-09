@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { canEnter, isFuture, readDate, readServiceDay, readSlot, roomOf, serviceDates, studentOf } from '../campus/roster.js';
-import { allowBooking, alternatives, bookingInput, findReservation, inventory, schedule, stopInput } from '../operations/capacity.js';
+import { allowBooking, alternatives, bookingInput, findReservation, inventory, publicInventory, schedule, stopInput } from '../operations/capacity.js';
 
 const clock = () => new Date('2026-12-09T08:00:00.000Z');
 const day = '2026-12-09';
@@ -142,4 +142,41 @@ test('预约和停机静态输入规范化，日期窗口在事务中另行判�
   assert.throws(() => stopInput({ room: 'north', day, starts: [] }), reason('stop-range'));
   assert.throws(() => stopInput({ room: 'north', day, starts: ['09:00'] }), reason('slot'));
   assert.throws(() => bookingInput(selection('north', '17:00', 'wrong')), reason('date'));
+});
+
+test('公开门厅视图只含设施、时段、停机和一般余位，不含资格和个人票据', () => {
+  const data = state();
+  data.tickets.push(
+    ticket('T1', 'lin', 'booked'),
+    ticket('T2', 'he', 'cancelled'),
+    ticket('T3', 'yu', 'booked', selection('east')),
+  );
+  data.stops.push(stop('north', ['19:00']));
+  const view = publicInventory(data, day, clock);
+  assert.deepEqual(view.map(room => room.id), ['north', 'east', 'commons']);
+  for (const room of view) {
+    assert.equal('eligible' in room, false);
+    assert.equal('student' in room, false);
+    for (const slot of room.slots) {
+      assert.deepEqual(Object.keys(slot).sort(), ['capacity', 'end', 'expired', 'free', 'start', 'stopped']);
+    }
+  }
+  const north = view.find(room => room.id === 'north');
+  assert.equal(north.slots[0].free, 1);
+  assert.equal(north.slots[2].free, 0);
+  assert.equal(north.slots[2].stopped, true);
+  // 余位是一般数字，公开视图无法反推出票号、持票学生或办理记录。
+  const serialized = JSON.stringify(view);
+  assert.doesNotMatch(serialized, /T\d|lin|\bhe\b|\byu\b|eligible|history|student/);
+});
+
+test('公开视图与个人视图对同一容量给出一致余位，但资格只出现在个人视图', () => {
+  const data = state();
+  data.tickets.push(ticket('T1', 'lin', 'booked'));
+  const pub = publicInventory(data, day, clock);
+  const priv = inventory(data, studentOf('lin'), day, clock);
+  assert.deepEqual(pub.map(room => [room.id, room.slots.map(slot => slot.free)]),
+    priv.map(room => [room.id, room.slots.map(slot => slot.free)]));
+  assert.deepEqual(priv.map(room => room.eligible), [true, false, true]);
+  assert.ok(pub.every(room => !('eligible' in room)));
 });
